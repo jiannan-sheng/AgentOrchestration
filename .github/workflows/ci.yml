@@ -27,3 +27,33 @@ jobs:
         run: uv run pytest --cov=src tests/
       - name: Lint
         run: uv run flake8 src/ tests/
+
+  runtime-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build runtime image
+        run: docker build -f infra/Dockerfile -t agent-orchestrator:ci .
+      - name: Check runtime image cache paths
+        run: |
+          docker run --rm --entrypoint sh agent-orchestrator:ci -c '
+            set -eu
+            test ! -e /root/.cache
+            test ! -e /tmp/wheels
+            test ! -e /app/.cache
+            test ! -e /app/.venv
+            forbidden_names=".cache .pip .pytest_cache .mypy_cache .ruff_cache .venv pip-cache pip-wheel-metadata uv-cache .uv-cache"
+            for path in /app /root /tmp /usr/local /usr/lib /var/tmp; do
+              test -e "$path" || continue
+              for name in $forbidden_names; do
+                if find "$path" -type d -name "$name" -prune -print -quit \
+                  | grep -q .; then
+                  exit 1
+                fi
+              done
+            done
+            if find /tmp -maxdepth 1 -name "pip-*" -print -quit \
+              | grep -q .; then
+              exit 1
+            fi
+          '
